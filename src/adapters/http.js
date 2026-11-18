@@ -12,6 +12,9 @@
  *   - 不做重试、不做分页循环（分页由调用方按 `params` 多次调用）。
  */
 
+/** 缺省请求超时（毫秒）。供数链路必须有界失败——缺省不设超时会让请求永久挂起。 */
+const HTTP_DEFAULT_TIMEOUT_MS = 30000;
+
 /** HTTP 适配器错误（携 `status` / `url`；`name = 'HttpAdapterError'`） */
 class HttpAdapterError extends Error {
   constructor(message, { status = null, url = null } = {}) {
@@ -32,7 +35,7 @@ class HttpAdapterError extends Error {
  * @param {(json: any) => object[]} [spec.pick]    从响应 JSON 取文档数组（缺省：响应本身须为数组）
  * @param {(row: object) => object} [spec.map]     逐文档字段映射（缺省：原样）
  * @param {Function} [spec.fetchImpl]              注入 fetch（测试用）
- * @param {number} [spec.timeoutMs]                超时毫秒（缺省不设）
+ * @param {number} [spec.timeoutMs=30000]          超时毫秒（必须为正数；0 / 负数 / 非数值抛 TypeError）
  * @returns {{ fetch: (params?: object) => Promise<object[]> }}
  */
 /** spec 形状校验 + fetch 实现解析（注入 fetchImpl 优先，缺省用内置 fetch；无则显式抛错） */
@@ -47,14 +50,26 @@ function _httpFetchImpl(spec) {
   return doFetch;
 }
 
-/** 构造请求 init（POST 注入 JSON 体；timeoutMs>0 挂 AbortSignal） */
+/**
+ * 解析超时毫秒：缺省（undefined）取 `HTTP_DEFAULT_TIMEOUT_MS`；
+ * 非有限数 / 0 / 负数一律抛 `TypeError`——不允许静默退回「无超时」。
+ */
+function _resolveTimeoutMs(value) {
+  if (value === undefined) return HTTP_DEFAULT_TIMEOUT_MS;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new TypeError(`timeoutMs 必须是正数（毫秒），收到：${String(value)}`);
+  }
+  return value;
+}
+
+/** 构造请求 init（POST 注入 JSON 体；恒挂 AbortSignal 超时） */
 function _httpInit(method, headers, params, timeoutMs) {
   const init = { method, headers: headers || undefined };
   if (method === 'POST') {
     init.headers = { 'content-type': 'application/json', ...(headers || {}) };
     init.body = JSON.stringify(params ?? {});
   }
-  if (timeoutMs > 0) init.signal = AbortSignal.timeout(timeoutMs);
+  init.signal = AbortSignal.timeout(timeoutMs);
   return init;
 }
 
@@ -112,12 +127,13 @@ function createHttpAdapter(spec) {
     path: pathFn = null,
     pick = null,
     map = null,
-    timeoutMs = 0,
+    timeoutMs,
   } = spec;
+  const timeout = _resolveTimeoutMs(timeoutMs);
 
   async function fetchDocs(params = {}) {
     const url = pathFn ? pathFn(params) : baseUrl;
-    const init = _httpInit(method, headers, params, timeoutMs);
+    const init = _httpInit(method, headers, params, timeout);
     const res = await _sendAndCheck(doFetch, url, init);
     const json = await _parseJson(res, url);
     return _pickRows(json, pick, map, url, res.status);

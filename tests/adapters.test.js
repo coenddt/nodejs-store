@@ -131,3 +131,47 @@ test('adapters/A7 后半: sources.kind="http" ⇒ 显式 Err（接口不可注�
   const cfg = { sources: { api: { kind: 'http', databases: ['x'] } }, defs: [] };
   assert.throws(() => load.planLoad(cfg, []), /kind 非法/);
 });
+
+// ─── 超时契约：恒有界（缺省 30s），0 / 负数 / 非数值显式拒绝 ─────────────
+
+/** 用 fetchImpl 捕获真正传给传输层的 init（不发网络请求）。 */
+function spyAdapter(spec = {}) {
+  const seen = { signal: null };
+  const fetchImpl = async (_url, init) => {
+    seen.signal = init.signal;
+    return { status: 200, text: async () => '[]' };
+  };
+  const adapter = createHttpAdapter({
+    baseUrl: 'http://example.invalid/pull',
+    fetchImpl,
+    ...spec,
+  });
+  return { adapter, seen };
+}
+
+test('adapters/超时: 缺省必须挂 AbortSignal（此前 timeoutMs=0 ⇒ 无 signal）', async () => {
+  const { adapter, seen } = spyAdapter();
+  await adapter.fetch();
+  assert.ok(seen.signal instanceof AbortSignal, '缺省必须有超时信号');
+  assert.equal(seen.signal.aborted, false);
+});
+
+test('adapters/超时: 显式 timeoutMs 生效', async () => {
+  const { adapter, seen } = spyAdapter({ timeoutMs: 1500 });
+  await adapter.fetch();
+  assert.ok(seen.signal instanceof AbortSignal);
+});
+
+test('adapters/超时: 0 / 负数 / 非数值显式抛 TypeError（禁静默退回无超时）', () => {
+  for (const bad of [0, -1, -0.5, '30000', NaN, Infinity, null, true]) {
+    assert.throws(
+      () => createHttpAdapter({
+        baseUrl: 'http://example.invalid/pull',
+        fetchImpl: async () => null,
+        timeoutMs: bad,
+      }),
+      TypeError,
+      `timeoutMs=${String(bad)} 应抛 TypeError`,
+    );
+  }
+});

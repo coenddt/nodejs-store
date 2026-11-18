@@ -41,8 +41,16 @@ function mountBackendDescribes({ harness, runs, cases, suiteLabel, extraSkip }) 
           if (!res.available) return t.skip(res.skipReason);
           const r = res.results.find((x) => x.id === c.id);
           assert.ok(r, `${kind} 缺少用例结果 ${c.id}`);
-          const failing = r.steps.filter((s) => !s.ok);
+          // 三态：只有 ok === false 才算失败；ok === null 是「基准不可达 → 未验证」
+          const failing = r.steps.filter((s) => s.ok === false);
+          const unverified = r.steps.filter((s) => s.ok === null);
           assert.deepEqual(failing.map(stepsNote), [], `[${kind}] ${c.id} ${c.title} 断言失败`);
+          if (unverified.length) {
+            // 未失败但有未验证项 ⇒ 该用例未完整通过：显式 skip（不冒充通过，不并入 pass）
+            return t.skip(
+              `未验证（mongo oracle 不可达，不计失败）: ${unverified.map(stepsNote).join(' | ')}`,
+            );
+          }
         });
       }
     });

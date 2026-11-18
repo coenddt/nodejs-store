@@ -24,7 +24,9 @@ const NODE_SCRIPT = path.join(NODE_ROOT, 'scripts', 'parity_access.js');
 const PY_SCRIPT = path.join(PY_ROOT, 'scripts', 'parity_access.py');
 
 function extractFixture(file, re) {
-  const src = fs.readFileSync(file, 'utf8');
+  // 行尾由 git core.autocrlf 决定（Windows 检出为 CRLF，仓库内为 LF），不属于 fixture 内容：
+  // 比较前统一归一为 LF；缩进 / 键序 / 空白的逐字节校验不受影响。
+  const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   const m = src.match(re);
   assert.ok(m, `未能从 ${file} 提取 FIXTURE_JSON`);
   return m[1];

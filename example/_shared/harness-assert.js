@@ -160,7 +160,8 @@ function _assertRows(h, expect, oracleRows, isSql) {
   if (expected === undefined || expected === null) {
     expected = oracleRows;
     if ((expected === undefined || expected === null) && isSql) {
-      return { ok: false, note: '缺少期望行集且无 mongo oracle' };
+      // 三态：null = 无法判定（基准不可达）——不计失败，也不冒充通过
+      return { ok: null, note: '缺少期望行集且 mongo oracle 不可达 → 未验证（不计失败）' };
     }
   }
   if ((expected === undefined || expected === null) && !isSql) {

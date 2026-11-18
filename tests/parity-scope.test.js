@@ -46,8 +46,12 @@ test('两侧脚本共用同一份 fixture（逐字一致）', (t) => {
     t.skip('[环境依赖] 相邻 py-store 仓缺失，跳过 fixture 一致性断言');
     return;
   }
-  const nodeM = fs.readFileSync(NODE_SCRIPT, 'utf8').match(/const FIXTURE_JSON = `([\s\S]*?)`;/);
-  const pyM = fs.readFileSync(PY_SCRIPT, 'utf8').match(/FIXTURE_JSON = """([\s\S]*?)"""/);
+  // 行尾由 git core.autocrlf 决定（Windows 检出为 CRLF，仓库内为 LF），不属于 fixture 内容：
+  // 比较前统一归一为 LF；缩进 / 键序 / 空白的逐字节校验不受影响。
+  const nodeM = fs.readFileSync(NODE_SCRIPT, 'utf8').replace(/\r\n/g, '\n')
+    .match(/const FIXTURE_JSON = `([\s\S]*?)`;/);
+  const pyM = fs.readFileSync(PY_SCRIPT, 'utf8').replace(/\r\n/g, '\n')
+    .match(/FIXTURE_JSON = """([\s\S]*?)"""/);
   assert.ok(nodeM, 'node 侧 FIXTURE_JSON 提取失败');
   assert.ok(pyM, 'py 侧 FIXTURE_JSON 提取失败');
   assert.strictEqual(nodeM[1], pyM[1], '两侧 fixture 文本不一致（禁各写一份用例定义）');

@@ -111,6 +111,16 @@ function applyFns(defn, fnsTable) {
  * @returns {{BACKENDS, MYSQL_URI, PG_URI, MONGO_URI, loadCases, loadSeed, loadSchemas,
  *            loadDdl, applyFns, runBackend}}
  */
+/**
+ * 用例三态：任一步 fail → 'fail'；否则任一步未验证（ok === null）→ 'skip'；否则 'pass'。
+ * 'skip' 不等于通过 —— 依赖 mongo oracle 而基准不可达时无法判定，报告单列、不并入通过数。
+ */
+function caseStatus(stepsOut) {
+  if (stepsOut.some((s) => s.ok === false)) return 'fail';
+  if (stepsOut.some((s) => s.ok === null)) return 'skip';
+  return 'pass';
+}
+
 function createHarness(config) {
   const loaders = makeLoaders(config.root);
   // 后端装配下沉（harness-backend.js）：闭包取值面与原版逐字同源
@@ -258,7 +268,7 @@ function createHarness(config) {
           title: c.title || '',
           group: c.group,
           backend: kind,
-          status: done.stepsOut.every((s) => s.ok) ? 'pass' : 'fail',
+          status: caseStatus(done.stepsOut),
           steps: done.stepsOut,
         });
         if (kind === 'mongodb') collectedOracle[c.id] = done.caseOracleSteps;
